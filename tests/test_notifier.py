@@ -1,0 +1,75 @@
+from unittest.mock import AsyncMock
+
+from aiogram.exceptions import TelegramForbiddenError
+from aiogram.methods import SendMessage
+
+from bot.formatting import format_update
+from bot.i18n import TRANSLATORS, Locale
+from bot.notifier import OutageNotifier
+from bot.services.outages import Event, GroupUpdate
+from bot.storage.language import SqliteLanguageStorage
+from bot.storage.subscriptions import SqliteSubscriptionStorage, Subscription
+
+UPDATE = GroupUpdate(events=(Event.OFF_NOW,))
+
+
+def sent(bot: AsyncMock) -> dict[int, list[str]]:
+    result: dict[int, list[str]] = {}
+    for call in bot.send_message.await_args_list:
+        result.setdefault(call.args[0], []).append(call.args[1])
+    return result
+
+
+async def test_private_chat_gets_message_in_user_language_without_mention(
+    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+) -> None:
+    await subscription_storage.save(Subscription(1, 1, "3.1", "Ada", "ada", language_code="en"))
+    await subscription_storage.save(Subscription(2, 2, "4.1", "Bob"))  # group without update
+    bot = AsyncMock()
+
+    await OutageNotifier(bot, subscription_storage, language_storage).notify({"3.1": UPDATE})
+
+    assert sent(bot) == {1: [format_update(TRANSLATORS[Locale.EN], "3.1", UPDATE)]}
+
+
+async def test_group_chat_mentions_users_per_group_and_language(
+    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+) -> None:
+    chat = -100
+    for subscription in (
+        Subscription(chat, 1, "3.1", "Ada", "ada"),
+        Subscription(chat, 2, "3.1", "Bob"),
+        Subscription(chat, 3, "3.1", "Eve", "eve", language_code="en"),
+        Subscription(chat, 4, "1.2", "Max", "max"),
+    ):
+        await subscription_storage.save(subscription)
+    bot = AsyncMock()
+
+    await OutageNotifier(bot, subscription_storage, language_storage).notify(
+        {"3.1": UPDATE, "1.2": UPDATE}
+    )
+
+    uk, en = TRANSLATORS[Locale.UK], TRANSLATORS[Locale.EN]
+    assert sorted(sent(bot)[chat]) == sorted(
+        [
+            '@ada <a href="tg://user?id=2">Bob</a>\n' + format_update(uk, "3.1", UPDATE),
+            "@eve\n" + format_update(en, "3.1", UPDATE),
+            "@max\n" + format_update(uk, "1.2", UPDATE),
+        ]
+    )
+
+
+async def test_blocked_chat_is_unsubscribed(
+    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+) -> None:
+    await subscription_storage.save(Subscription(1, 1, "3.1", "Ada"))
+    await subscription_storage.save(Subscription(2, 2, "3.1", "Bob"))
+    bot = AsyncMock()
+    bot.send_message.side_effect = [
+        TelegramForbiddenError(SendMessage(chat_id=1, text=""), "bot was blocked by the user"),
+        None,
+    ]
+
+    await OutageNotifier(bot, subscription_storage, language_storage).notify({"3.1": UPDATE})
+
+    assert [s.chat_id for s in await subscription_storage.all()] == [2]

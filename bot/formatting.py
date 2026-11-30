@@ -1,10 +1,12 @@
 """Turns outage data into localized HTML message text."""
 
 from datetime import date
+from html import escape
 
 from bot.dtek.models import DaySlots, GroupSchedule, Slot
 from bot.i18n import Translator
-from bot.services.outages import runs
+from bot.services.outages import GroupUpdate, runs
+from bot.storage.subscriptions import Subscription
 
 
 def hhmm(slot_index: int) -> str:
@@ -27,3 +29,18 @@ def format_days(t: Translator, schedule: GroupSchedule) -> list[str]:
 
 def format_schedule(t: Translator, group: str, schedule: GroupSchedule) -> str:
     return "\n\n".join([t("group_header", group=group), *format_days(t, schedule)])
+
+
+def format_update(t: Translator, group: str, update: GroupUpdate) -> str:
+    header = "\n".join([t("group_header", group=group), *(t(f"event_{e}") for e in update.events)])
+    sections = [header]
+    if update.changed:
+        sections += [t("schedule_changed"), *format_days(t, update.changed)]
+    return "\n\n".join(sections)
+
+
+def mention(subscription: Subscription) -> str:
+    if subscription.username:
+        return f"@{subscription.username}"
+    # Users without a username can only be mentioned with a link to their id.
+    return f'<a href="tg://user?id={subscription.user_id}">{escape(subscription.full_name)}</a>'
