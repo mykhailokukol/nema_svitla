@@ -5,7 +5,7 @@ from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, User
 
 from bot.i18n import TRANSLATORS, Locale, resolve_locale
-from bot.storage import LanguageStorage
+from bot.storage.language import LanguageStorage, user_locale
 
 
 class I18nMiddleware(BaseMiddleware):
@@ -27,4 +27,4 @@ class I18nMiddleware(BaseMiddleware):
     async def _locale_for(self, user: User | None) -> Locale:
         if user is None:
             return resolve_locale(None)
-        return await self._storage.get(user.id) or resolve_locale(user.language_code)
+        return await user_locale(self._storage, user.id, user.language_code)

@@ -9,7 +9,8 @@ from bot.commands import setup_commands
 from bot.config import Settings
 from bot.handlers import router
 from bot.middlewares.i18n import I18nMiddleware
-from bot.storage import LanguageStorage, SqliteLanguageStorage
+from bot.storage.database import open_database
+from bot.storage.language import LanguageStorage, SqliteLanguageStorage
 
 
 def create_dispatcher(language_storage: LanguageStorage) -> Dispatcher:
@@ -31,8 +32,8 @@ async def main() -> None:
         token=settings.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    async with SqliteLanguageStorage.open(settings.database_path) as language_storage:
-        await create_dispatcher(language_storage).start_polling(bot)
+    async with open_database(settings.database_path) as db:
+        await create_dispatcher(SqliteLanguageStorage(db)).start_polling(bot)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.commands import set_chat_commands
 from bot.i18n import LANGUAGE_NAMES, TRANSLATORS, Locale, Translator
-from bot.storage import LanguageStorage
+from bot.storage.language import LanguageStorage
 
 router = Router(name=__name__)
 

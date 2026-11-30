@@ -1,20 +1,8 @@
-"""Persistence. Code depends on the `LanguageStorage` protocol, not on SQLite."""
-
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Protocol, Self
+from typing import Protocol
 
 import aiosqlite
 
-from bot.i18n import Locale
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    user_id  INTEGER PRIMARY KEY,
-    language TEXT NOT NULL
-)
-"""
+from bot.i18n import Locale, resolve_locale
 
 
 class LanguageStorage(Protocol):
@@ -23,18 +11,14 @@ class LanguageStorage(Protocol):
     async def set(self, user_id: int, locale: Locale) -> None: ...
 
 
+async def user_locale(storage: LanguageStorage, user_id: int, language_code: str | None) -> Locale:
+    """The language saved via /language, else the user's Telegram language, else the default."""
+    return await storage.get(user_id) or resolve_locale(language_code)
+
+
 class SqliteLanguageStorage:
     def __init__(self, db: aiosqlite.Connection) -> None:
         self._db = db
-
-    @classmethod
-    @asynccontextmanager
-    async def open(cls, path: Path) -> AsyncIterator[Self]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        async with aiosqlite.connect(path) as db:
-            await db.execute(SCHEMA)
-            await db.commit()
-            yield cls(db)
 
     async def get(self, user_id: int) -> Locale | None:
         async with self._db.execute(
