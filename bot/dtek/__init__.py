@@ -1,1 +1,1 @@
-"""DTEK Odesa grids (dtek-oem.com.ua) outage schedules: fetching and parsing."""
+"""DTEK Odesa grids outage schedules, read from the public outage-data-ua mirror."""

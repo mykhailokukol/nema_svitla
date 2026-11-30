@@ -9,7 +9,7 @@ from aiogram.enums import ParseMode
 
 from bot.commands import setup_commands
 from bot.config import Settings
-from bot.dtek.client import DtekClient
+from bot.dtek.client import OutageDataClient
 from bot.handlers import router
 from bot.middlewares.i18n import I18nMiddleware
 from bot.monitor import monitor_outages
@@ -53,7 +53,7 @@ async def main() -> None:
         subscriptions = SqliteSubscriptionStorage(db)
         schedules = SqliteScheduleStorage(db)
 
-        service = OutageService(DtekClient(http), schedules)
+        service = OutageService(OutageDataClient(http), schedules)
         notifier = OutageNotifier(bot, subscriptions, languages)
         monitor = asyncio.create_task(monitor_outages(service, notifier.notify))
         try:
