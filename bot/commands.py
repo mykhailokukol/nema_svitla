@@ -5,7 +5,7 @@ from aiogram.types import BotCommand, BotCommandScopeChat
 
 from bot.i18n import DEFAULT_LOCALE, TRANSLATORS, Locale, Translator
 
-COMMANDS = ("start", "language", "help")
+COMMANDS = ("start", "group", "schedule", "stop", "language", "help")
 
 
 def bot_commands(t: Translator) -> list[BotCommand]:

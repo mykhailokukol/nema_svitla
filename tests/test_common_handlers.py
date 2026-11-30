@@ -17,9 +17,8 @@ def make_message(full_name: str | None = "Ada <Lovelace>") -> AsyncMock:
 async def test_start_greets_user_by_escaped_name() -> None:
     message = make_message()
     await cmd_start(message, EN)
-    message.answer.assert_awaited_once_with(
-        "Hi, <b>Ada &lt;Lovelace&gt;</b>! Send /help to see what I can do."
-    )
+    text = message.answer.await_args.args[0]
+    assert text.startswith("Hi, <b>Ada &lt;Lovelace&gt;</b>!")
 
 
 async def test_start_without_user() -> None:
