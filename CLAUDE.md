@@ -14,6 +14,13 @@ Everything runs in Docker through `make`. Run `make` with no target to list them
 - `make shell`: open bash in a fresh container.
 - `make build`: rebuild the image. Needed after changing `requirements*.txt`.
 
+## Deployment
+
+- `.github/workflows/ci-cd.yml` runs `make build`, `make lint` and `make test` on every push and PR. On `master`, if they pass, it SSHes to the server (`vars.DEPLOY_HOST`, currently `root@145.223.97.1`) using the `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` secrets.
+- On the server the repo is cloned at `/opt/nema_svitla`. The CI key is restricted in `/root/.ssh/authorized_keys` (`command="/opt/nema_svitla/scripts/deploy.sh",restrict`), so whatever command it sends, it can only run that script. The script runs `git pull --ff-only`, then `docker compose -f docker-compose.yml up -d --build`: the production stack, without the dev override. Because the key's forced command runs the copy of the script already on the server, a change to `deploy.sh` takes effect from the deploy after the one that delivers it.
+- The production `.env` lives only on the server (`/opt/nema_svitla/.env`, mode 600) and is not in git. Production uses the same bot token as development, and Telegram allows only one polling instance per token, so don't run `make up` locally while production is running.
+- Put `[skip ci]` in a commit message to push without deploying.
+
 ## Architecture
 
 - `docker-compose.yml` is the production-like base. `docker-compose.override.yml` is merged in automatically and adds the dev setup: a build arg that installs `requirements-dev.txt`, a bind mount of the repo to `/app`, and a `watchfiles` command that restarts `python -m bot` when anything in `bot/` changes. `make` targets run through `docker compose run`, so they use the dev image and see the live source.
