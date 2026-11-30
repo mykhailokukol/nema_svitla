@@ -1,0 +1,9 @@
+# Production-like base. Dev settings live in docker-compose.override.yml,
+# which `docker compose` merges automatically.
+services:
+  bot:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

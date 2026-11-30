@@ -1,0 +1,10 @@
+# Development: dev dependencies, live source mount, auto-reload on change.
+services:
+  bot:
+    build:
+      args:
+        INSTALL_DEV: "true"
+    volumes:
+      - .:/app
+    command: watchfiles --filter python "python -m bot" bot
+    restart: "no"
