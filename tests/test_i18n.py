@@ -1,0 +1,102 @@
+from datetime import datetime
+from string import Formatter
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from aiogram import Bot, Router
+from aiogram.types import Chat, Message, Update, User
+
+from bot.__main__ import create_dispatcher
+from bot.commands import COMMANDS, help_text
+from bot.i18n import DEFAULT_LOCALE, MESSAGES, TRANSLATORS, Locale, resolve_locale
+from bot.middlewares.i18n import I18nMiddleware
+
+
+@pytest.mark.parametrize(
+    ("language_code", "expected"),
+    [
+        ("uk", Locale.UK),
+        ("en", Locale.EN),
+        ("en-US", Locale.EN),
+        ("RU", Locale.RU),
+        ("de", DEFAULT_LOCALE),
+        ("", DEFAULT_LOCALE),
+        (None, DEFAULT_LOCALE),
+    ],
+)
+def test_resolve_locale(language_code: str | None, expected: Locale) -> None:
+    assert resolve_locale(language_code) == expected
+
+
+def test_default_locale_is_ukrainian() -> None:
+    assert DEFAULT_LOCALE == Locale.UK
+
+
+def _placeholders(template: str) -> set[str]:
+    return {field for _, field, _, _ in Formatter().parse(template) if field}
+
+
+@pytest.mark.parametrize("locale", list(Locale))
+def test_locale_matches_default_keys_and_placeholders(locale: Locale) -> None:
+    default, messages = MESSAGES[DEFAULT_LOCALE], MESSAGES[locale]
+    assert messages.keys() == default.keys()
+    for key, template in default.items():
+        assert _placeholders(messages[key]) == _placeholders(template), key
+
+
+@pytest.mark.parametrize("locale", list(Locale))
+def test_every_command_has_description(locale: Locale) -> None:
+    text = help_text(TRANSLATORS[locale])
+    assert all(f"/{name}" in text for name in COMMANDS)
+
+
+def test_translator_escapes_arguments() -> None:
+    assert "&lt;b&gt;" in TRANSLATORS[Locale.EN]("start", name="<b>")
+
+
+@pytest.mark.parametrize(
+    ("user", "expected"),
+    [
+        (SimpleNamespace(language_code="ru"), Locale.RU),
+        (SimpleNamespace(language_code="fr"), DEFAULT_LOCALE),
+        (None, DEFAULT_LOCALE),
+    ],
+)
+async def test_middleware_injects_translator(user: object, expected: Locale) -> None:
+    handler = AsyncMock()
+    data: dict[str, object] = {"event_from_user": user}
+    await I18nMiddleware()(handler, object(), data)
+    assert data["t"] is TRANSLATORS[expected]
+    handler.assert_awaited_once()
+
+
+def _update(language_code: str) -> Update:
+    return Update(
+        update_id=1,
+        message=Message(
+            message_id=1,
+            date=datetime.now(),
+            chat=Chat(id=1, type="private"),
+            from_user=User(id=1, is_bot=False, first_name="Ada", language_code=language_code),
+            text="not a command",
+        ),
+    )
+
+
+async def test_dispatcher_wires_translator_from_user_language() -> None:
+    # Routers are module-level singletons and attach to one dispatcher only: build it once.
+    seen: list[object] = []
+    probe = Router()
+
+    @probe.message()
+    async def capture(message: Message, t: object) -> None:
+        seen.append(t)
+
+    dispatcher = create_dispatcher()
+    dispatcher.include_router(probe)
+    bot = Bot("123:abc")
+    for language_code in ("en", "ru", "de"):
+        await dispatcher.feed_update(bot, _update(language_code))
+
+    assert seen == [TRANSLATORS[Locale.EN], TRANSLATORS[Locale.RU], TRANSLATORS[Locale.UK]]

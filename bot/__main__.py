@@ -5,13 +5,17 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
+from bot.commands import setup_commands
 from bot.config import Settings
 from bot.handlers import router
+from bot.middlewares.i18n import I18nMiddleware
 
 
 def create_dispatcher() -> Dispatcher:
     dispatcher = Dispatcher()
+    dispatcher.update.outer_middleware(I18nMiddleware())
     dispatcher.include_router(router)
+    dispatcher.startup.register(setup_commands)
     return dispatcher
 
 
