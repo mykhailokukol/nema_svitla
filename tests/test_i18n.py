@@ -11,6 +11,7 @@ from bot.__main__ import create_dispatcher
 from bot.commands import COMMANDS, help_text
 from bot.i18n import DEFAULT_LOCALE, MESSAGES, TRANSLATORS, Locale, resolve_locale
 from bot.middlewares.i18n import I18nMiddleware
+from bot.storage import SqliteLanguageStorage
 
 
 @pytest.mark.parametrize(
@@ -56,35 +57,42 @@ def test_translator_escapes_arguments() -> None:
 
 
 @pytest.mark.parametrize(
-    ("user", "expected"),
+    ("user", "saved", "expected"),
     [
-        (SimpleNamespace(language_code="ru"), Locale.RU),
-        (SimpleNamespace(language_code="fr"), DEFAULT_LOCALE),
-        (None, DEFAULT_LOCALE),
+        (SimpleNamespace(id=1, language_code="ru"), None, Locale.RU),
+        (SimpleNamespace(id=1, language_code="fr"), None, DEFAULT_LOCALE),
+        (SimpleNamespace(id=1, language_code="ru"), Locale.EN, Locale.EN),
+        (None, None, DEFAULT_LOCALE),
     ],
 )
-async def test_middleware_injects_translator(user: object, expected: Locale) -> None:
+async def test_middleware_prefers_saved_language(
+    storage: SqliteLanguageStorage, user: object, saved: Locale | None, expected: Locale
+) -> None:
+    if saved:
+        await storage.set(1, saved)
     handler = AsyncMock()
     data: dict[str, object] = {"event_from_user": user}
-    await I18nMiddleware()(handler, object(), data)
+    await I18nMiddleware(storage)(handler, object(), data)
     assert data["t"] is TRANSLATORS[expected]
     handler.assert_awaited_once()
 
 
-def _update(language_code: str) -> Update:
+def _update(language_code: str, user_id: int = 1) -> Update:
     return Update(
         update_id=1,
         message=Message(
             message_id=1,
             date=datetime.now(),
             chat=Chat(id=1, type="private"),
-            from_user=User(id=1, is_bot=False, first_name="Ada", language_code=language_code),
+            from_user=User(id=user_id, is_bot=False, first_name="Ada", language_code=language_code),
             text="not a command",
         ),
     )
 
 
-async def test_dispatcher_wires_translator_from_user_language() -> None:
+async def test_dispatcher_wires_translator_from_user_language(
+    storage: SqliteLanguageStorage,
+) -> None:
     # Routers are module-level singletons and attach to one dispatcher only: build it once.
     seen: list[object] = []
     probe = Router()
@@ -93,10 +101,17 @@ async def test_dispatcher_wires_translator_from_user_language() -> None:
     async def capture(message: Message, t: object) -> None:
         seen.append(t)
 
-    dispatcher = create_dispatcher()
+    await storage.set(2, Locale.RU)  # saved choice beats Telegram language
+    dispatcher = create_dispatcher(storage)
     dispatcher.include_router(probe)
     bot = Bot("123:abc")
     for language_code in ("en", "ru", "de"):
         await dispatcher.feed_update(bot, _update(language_code))
+    await dispatcher.feed_update(bot, _update("en", user_id=2))
 
-    assert seen == [TRANSLATORS[Locale.EN], TRANSLATORS[Locale.RU], TRANSLATORS[Locale.UK]]
+    assert seen == [
+        TRANSLATORS[Locale.EN],
+        TRANSLATORS[Locale.RU],
+        TRANSLATORS[Locale.UK],
+        TRANSLATORS[Locale.RU],
+    ]

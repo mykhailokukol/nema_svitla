@@ -12,7 +12,8 @@ COPY requirements.txt requirements-dev.txt ./
 RUN if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; \
     else pip install -r requirements.txt; fi
 
-RUN useradd --uid 1000 --create-home app
+# /data is the SQLite volume mount point; a fresh named volume inherits this ownership.
+RUN useradd --uid 1000 --create-home app && mkdir /data && chown app /data
 COPY bot ./bot
 USER app
 

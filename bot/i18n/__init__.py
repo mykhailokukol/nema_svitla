@@ -14,6 +14,13 @@ class Locale(StrEnum):
 
 DEFAULT_LOCALE = Locale.UK
 
+# Each language is shown in its own name, regardless of the current locale.
+LANGUAGE_NAMES: dict[Locale, str] = {
+    Locale.UK: "Українська",
+    Locale.EN: "English",
+    Locale.RU: "Русский",
+}
+
 MESSAGES: dict[Locale, dict[str, str]] = {
     Locale.UK: uk.MESSAGES,
     Locale.EN: en.MESSAGES,

@@ -9,11 +9,13 @@ from bot.commands import setup_commands
 from bot.config import Settings
 from bot.handlers import router
 from bot.middlewares.i18n import I18nMiddleware
+from bot.storage import LanguageStorage, SqliteLanguageStorage
 
 
-def create_dispatcher() -> Dispatcher:
-    dispatcher = Dispatcher()
-    dispatcher.update.outer_middleware(I18nMiddleware())
+def create_dispatcher(language_storage: LanguageStorage) -> Dispatcher:
+    # Workflow data kwargs are injected into handlers by name.
+    dispatcher = Dispatcher(language_storage=language_storage)
+    dispatcher.update.outer_middleware(I18nMiddleware(language_storage))
     dispatcher.include_router(router)
     dispatcher.startup.register(setup_commands)
     return dispatcher
@@ -29,7 +31,8 @@ async def main() -> None:
         token=settings.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    await create_dispatcher().start_polling(bot)
+    async with SqliteLanguageStorage.open(settings.database_path) as language_storage:
+        await create_dispatcher(language_storage).start_polling(bot)
 
 
 if __name__ == "__main__":

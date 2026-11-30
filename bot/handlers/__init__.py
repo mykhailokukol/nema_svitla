@@ -1,6 +1,6 @@
 from aiogram import Router
 
-from bot.handlers import common
+from bot.handlers import common, language
 
 router = Router(name="root")
-router.include_routers(common.router)
+router.include_routers(common.router, language.router)
