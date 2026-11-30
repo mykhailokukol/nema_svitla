@@ -1,5 +1,7 @@
 COMPOSE := docker compose
-RUN := $(COMPOSE) run --rm --no-deps bot
+# Run as the host user so files written to the bind mount (caches) are owned by them,
+# e.g. in CI where the checkout is not owned by the image's uid 1000.
+RUN := $(COMPOSE) run --rm --no-deps --user $(shell id -u):$(shell id -g) bot
 
 .DEFAULT_GOAL := help
 .PHONY: help build up up-prod down restart logs shell lint format test
