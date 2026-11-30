@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from pathlib import Path
 
@@ -28,7 +29,7 @@ def test_parses_real_page() -> None:
 
 def test_half_hour_and_maybe_values() -> None:
     hours = {str(h): "yes" for h in range(1, 25)} | {"1": "mfirst", "2": "msecond", "3": "maybe"}
-    fact = '{"data": {"1795989600": {"GPV2.1": %s}}}' % str(hours).replace("'", '"')
+    fact = json.dumps({"data": {"1795989600": {"GPV2.1": hours}}})
     slots = parse_schedules(page(fact))["2.1"][DAY]
     assert slots[:6] == (Slot.MAYBE, ON, ON, Slot.MAYBE, Slot.MAYBE, Slot.MAYBE)
 

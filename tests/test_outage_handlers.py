@@ -36,9 +36,7 @@ async def test_group_subscribes_and_shows_schedule(
     )
     message = make_message(chat_id=-100)
 
-    await cmd_group(
-        message, group_command("3,1"), USER, EN, subscription_storage, schedule_storage
-    )
+    await cmd_group(message, group_command("3,1"), USER, EN, subscription_storage, schedule_storage)
 
     assert await subscription_storage.get(-100, 7) == Subscription(
         chat_id=-100, user_id=7, group="3.1", full_name="Ada", username="ada", language_code="en"

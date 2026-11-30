@@ -1,3 +1,4 @@
 aiogram==3.34.0
 pydantic-settings==2.16.3
 aiosqlite==0.22.1
+tzdata==2026.6

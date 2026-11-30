@@ -23,8 +23,10 @@ async def run_every_half_hour(job: Job) -> None:
     """Call `job(tick)` at every :00 and :30 Kyiv time. Job errors are logged, not raised."""
     tick = next_tick(kyiv_now())
     while True:
-        while (delay := tick.timestamp() - time.time()) > 0:
+        delay = tick.timestamp() - time.time()
+        if delay > 0:
             await asyncio.sleep(delay)
+            continue  # re-check: sleep can wake up slightly early
         try:
             await job(tick)
         except Exception:
