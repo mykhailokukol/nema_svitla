@@ -1,24 +1,33 @@
 MESSAGES = {
     "start": (
-        "Hi, <b>{name}</b>! I follow DTEK Odesa grids outage schedules "
-        "and warn you when power goes off or comes back.\n\n"
-        "Set your group: /group 3.1 (in private messages you can just send 3.1).\n"
-        "/help — all commands."
+        "Hi, <b>{name}</b>! I follow DTEK Odesa grids outage schedules and warn you when "
+        "power goes off or comes back.\n"
+        "\n"
+        "Add one or more groups and set up notifications for each of them separately. "
+        "The «☰ Menu» button below always opens the main menu."
     ),
-    "anonymous": "there",
-    "cmd_start": "Greeting",
-    "cmd_group": "Set your group, e.g. /group 3.1",
-    "cmd_schedule": "My group's schedule",
-    "cmd_stop": "Turn off notifications",
-    "cmd_help": "List of commands",
-    "cmd_language": "Change language",
-    "choose_language": "Choose a language:",
-    "language_changed": "Done! I'll speak English now.",
-    "group_usage": "Send a group from 1.1 to 6.2, for example: /group 3.1",
-    "group_current": "Your group: <b>{group}</b>. To change it: /group 3.1",
-    "group_saved": "Done! Following group <b>{group}</b>.",
-    "not_subscribed": "Set your group first: /group 3.1",
-    "unsubscribed": "Notifications are off. To turn them back on: /group 3.1",
+    "cmd_start": "Main menu",
+    "btn_menu": "☰ Menu",
+    "menu": (
+        "<b>Your groups</b>\n"
+        "Tap a group to see its schedule and set up notifications.\n"
+        "🔔 — notifications on, 🔕 — off."
+    ),
+    "menu_empty": "You aren't following any group yet. Tap «➕ Add group».",
+    "btn_group": "Group {group}",
+    "btn_add_group": "➕ Add group",
+    "btn_language": "🌐 Language / Мова",
+    "btn_back": "⬅️ Back",
+    "btn_remove": "🗑 Stop following",
+    "choose_group": "Choose a group. ✅ marks the ones you already follow.",
+    "group_added": "Following group {group}",
+    "group_removed": "No longer following group {group}",
+    "not_tracked": "You aren't following group {group}",
+    "not_your_menu": "This menu belongs to someone else. Send /start to open your own.",
+    "card_hint": "<b>Notifications</b> — tap to turn on or off:",
+    "notify_now": "Power goes off / comes back",
+    "notify_soon": "30-minute warnings",
+    "notify_changes": "Schedule changes",
     "schedule_unknown": "The schedule isn't loaded yet, try again a bit later.",
     "group_header": "<b>Group {group}</b>",
     "day_title": "<b>{date}</b>",
@@ -31,4 +40,6 @@ MESSAGES = {
     "event_maybe_now": "🟡 Possible outage starting now.",
     "event_off_soon": "⏳ Power should go off in 30 minutes.",
     "event_maybe_soon": "⏳ Possible outage in 30 minutes.",
+    "choose_language": "Choose a language:",
+    "language_changed": "Done! I'll speak English now.",
 }

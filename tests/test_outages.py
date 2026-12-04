@@ -6,10 +6,12 @@ from bot.dtek.models import KYIV, SLOTS_PER_DAY, Schedules, ScheduleUnavailable,
 from bot.services.outages import (
     Event,
     GroupUpdate,
+    Notification,
     OutageService,
     Run,
     changed_days,
     events_at,
+    filter_update,
     runs,
 )
 from bot.storage.schedules import SqliteScheduleStorage
@@ -118,3 +120,17 @@ async def test_service_uses_saved_schedules_when_source_is_down(
     service = OutageService(FakeSource(None), schedule_storage)
     assert await service.check(at(10, 0)) == {"1.1": GroupUpdate(events=(Event.OFF_NOW,))}
     assert await schedule_storage.load_all() == {"1.1": SCHEDULE}
+
+
+@pytest.mark.parametrize(
+    ("enabled", "expected"),
+    [
+        (set(Notification), GroupUpdate((Event.ON_NOW, Event.OFF_SOON), SCHEDULE)),
+        ({Notification.NOW}, GroupUpdate((Event.ON_NOW,))),
+        ({Notification.SOON, Notification.CHANGES}, GroupUpdate((Event.OFF_SOON,), SCHEDULE)),
+        (set(), GroupUpdate()),
+    ],
+)
+def test_filter_update(enabled: set[Notification], expected: GroupUpdate) -> None:
+    update = GroupUpdate(events=(Event.ON_NOW, Event.OFF_SOON), changed=SCHEDULE)
+    assert filter_update(update, frozenset(enabled)) == expected

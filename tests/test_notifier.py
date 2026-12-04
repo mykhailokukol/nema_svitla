@@ -1,16 +1,19 @@
+from datetime import date
 from unittest.mock import AsyncMock
 
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.methods import SendMessage
 
+from bot.dtek.models import SLOTS_PER_DAY, Slot
 from bot.formatting import format_update
 from bot.i18n import TRANSLATORS, Locale
 from bot.notifier import OutageNotifier
-from bot.services.outages import Event, GroupUpdate
+from bot.services.outages import Event, GroupUpdate, Notification
 from bot.storage.language import SqliteLanguageStorage
 from bot.storage.subscriptions import SqliteSubscriptionStorage, Subscription
 
 UPDATE = GroupUpdate(events=(Event.OFF_NOW,))
+UPDATE_DAY = date(2026, 12, 4)
 
 
 def sent(bot: AsyncMock) -> dict[int, list[str]]:
@@ -73,3 +76,39 @@ async def test_blocked_chat_is_unsubscribed(
     await OutageNotifier(bot, subscription_storage, language_storage).notify({"3.1": UPDATE})
 
     assert [s.chat_id for s in await subscription_storage.all()] == [2]
+
+
+async def test_each_subscription_gets_only_the_notifications_it_wants(
+    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+) -> None:
+    def follow(chat: int, user: int, group: str, *enabled: Notification) -> Subscription:
+        return Subscription(chat, user, group, "U", f"u{user}", notifications=frozenset(enabled))
+
+    chat = -100
+    for subscription in (
+        follow(1, 1, "3.1", Notification.NOW),
+        follow(1, 1, "1.1", *Notification),  # a second group of the same user
+        follow(2, 2, "3.1"),  # muted
+        follow(chat, 3, "3.1", Notification.SOON, Notification.CHANGES),
+        follow(chat, 4, "3.1", Notification.CHANGES),
+    ):
+        await subscription_storage.save(subscription)
+    changed = {UPDATE_DAY: (Slot.ON,) * SLOTS_PER_DAY}
+    update = GroupUpdate(events=(Event.ON_NOW, Event.OFF_SOON), changed=changed)
+    bot = AsyncMock()
+
+    await OutageNotifier(bot, subscription_storage, language_storage).notify(
+        {"3.1": update, "1.1": update}
+    )
+
+    uk = TRANSLATORS[Locale.UK]
+    assert sent(bot) == {
+        1: [
+            format_update(uk, "1.1", update),
+            format_update(uk, "3.1", GroupUpdate(events=(Event.ON_NOW,))),
+        ],
+        chat: [
+            "@u3\n" + format_update(uk, "3.1", GroupUpdate((Event.OFF_SOON,), changed)),
+            "@u4\n" + format_update(uk, "3.1", GroupUpdate(changed=changed)),
+        ],
+    }

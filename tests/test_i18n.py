@@ -8,7 +8,7 @@ from aiogram import Bot, Router
 from aiogram.types import Chat, Message, Update, User
 
 from bot.__main__ import create_dispatcher
-from bot.commands import COMMANDS, help_text
+from bot.commands import COMMANDS, bot_commands
 from bot.i18n import DEFAULT_LOCALE, MESSAGES, TRANSLATORS, Locale, resolve_locale
 from bot.middlewares.i18n import I18nMiddleware
 from bot.storage.language import SqliteLanguageStorage
@@ -50,8 +50,9 @@ def test_locale_matches_default_keys_and_placeholders(locale: Locale) -> None:
 
 @pytest.mark.parametrize("locale", list(Locale))
 def test_every_command_has_description(locale: Locale) -> None:
-    text = help_text(TRANSLATORS[locale])
-    assert all(f"/{name}" in text for name in COMMANDS)
+    commands = bot_commands(TRANSLATORS[locale])
+    assert [c.command for c in commands] == list(COMMANDS)
+    assert all(c.description for c in commands)
 
 
 def test_translator_escapes_arguments() -> None:
@@ -85,7 +86,8 @@ def _update(language_code: str, user_id: int = 1) -> Update:
         message=Message(
             message_id=1,
             date=datetime.now(),
-            chat=Chat(id=1, type="private"),
+            # A group chat: in private chats the menu router answers any text itself.
+            chat=Chat(id=-1, type="supergroup"),
             from_user=User(id=user_id, is_bot=False, first_name="Ada", language_code=language_code),
             text="not a command",
         ),

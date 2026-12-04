@@ -6,11 +6,14 @@ from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 
 from bot.formatting import format_update, mention
 from bot.i18n import TRANSLATORS, Locale
-from bot.services.outages import GroupUpdate
+from bot.services.outages import Event, GroupUpdate, filter_update
 from bot.storage.language import LanguageStorage, user_locale
 from bot.storage.subscriptions import Subscription, SubscriptionStorage
 
 logger = logging.getLogger(__name__)
+
+# chat, group, language, and what is left of the update after the subscriber's settings
+type MessageKey = tuple[int, str, Locale, tuple[Event, ...], bool]
 
 
 class OutageNotifier:
@@ -27,16 +30,23 @@ class OutageNotifier:
         self._languages = languages
 
     async def notify(self, updates: dict[str, GroupUpdate]) -> None:
-        recipients: dict[tuple[int, str, Locale], list[Subscription]] = defaultdict(list)
-        for subscription in await self._subscriptions.all():
-            if subscription.group in updates:
-                locale = await user_locale(
-                    self._languages, subscription.user_id, subscription.language_code
-                )
-                recipients[(subscription.chat_id, subscription.group, locale)].append(subscription)
+        # Subscribers who would get the same message share one.
+        recipients: dict[MessageKey, list[Subscription]] = defaultdict(list)
+        updates_for: dict[MessageKey, GroupUpdate] = {}
+        for s in await self._subscriptions.all():
+            if s.group not in updates:
+                continue
+            update = filter_update(updates[s.group], s.notifications)
+            if not update:
+                continue
+            locale = await user_locale(self._languages, s.user_id, s.language_code)
+            key = (s.chat_id, s.group, locale, update.events, bool(update.changed))
+            recipients[key].append(s)
+            updates_for[key] = update
 
-        for (chat_id, group, locale), subscriptions in recipients.items():
-            text = format_update(TRANSLATORS[locale], group, updates[group])
+        for key, subscriptions in recipients.items():
+            chat_id, group, locale, *_ = key
+            text = format_update(TRANSLATORS[locale], group, updates_for[key])
             if not subscriptions[0].is_private:
                 text = " ".join(mention(s) for s in subscriptions) + "\n" + text
             await self._send(chat_id, text)

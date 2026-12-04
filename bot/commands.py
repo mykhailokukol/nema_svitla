@@ -1,19 +1,15 @@
-"""Single source of truth for bot commands: the Telegram menu and /help are both built from it."""
+"""The bot's commands: only /start, which opens the menu. Everything else is buttons."""
 
 from aiogram import Bot
 from aiogram.types import BotCommand, BotCommandScopeChat
 
 from bot.i18n import DEFAULT_LOCALE, TRANSLATORS, Locale, Translator
 
-COMMANDS = ("start", "group", "schedule", "stop", "language", "help")
+COMMANDS = ("start",)
 
 
 def bot_commands(t: Translator) -> list[BotCommand]:
     return [BotCommand(command=name, description=t(f"cmd_{name}")) for name in COMMANDS]
-
-
-def help_text(t: Translator) -> str:
-    return "\n".join(f"/{name} — {t(f'cmd_{name}')}" for name in COMMANDS)
 
 
 async def setup_commands(bot: Bot) -> None:

@@ -25,6 +25,25 @@ class Event(StrEnum):
 NOW_EVENTS = {Slot.OFF: Event.OFF_NOW, Slot.ON: Event.ON_NOW, Slot.MAYBE: Event.MAYBE_NOW}
 
 
+class Notification(StrEnum):
+    """Kinds of notifications a user can turn on or off for each group they follow."""
+
+    NOW = "now"  # power goes off / comes back / a possible outage starts
+    SOON = "soon"  # 30-minute warnings
+    CHANGES = "changes"  # the schedule changed
+
+
+ALL_NOTIFICATIONS = frozenset(Notification)
+
+EVENT_NOTIFICATIONS = {
+    Event.OFF_NOW: Notification.NOW,
+    Event.ON_NOW: Notification.NOW,
+    Event.MAYBE_NOW: Notification.NOW,
+    Event.OFF_SOON: Notification.SOON,
+    Event.MAYBE_SOON: Notification.SOON,
+}
+
+
 class Run(NamedTuple):
     slot: Slot
     start: int  # first slot index
@@ -78,6 +97,14 @@ class GroupUpdate:
 
     def __bool__(self) -> bool:
         return bool(self.events or self.changed)
+
+
+def filter_update(update: GroupUpdate, enabled: frozenset[Notification]) -> GroupUpdate:
+    """Keep only the parts of an update that a subscriber wants to hear about."""
+    return GroupUpdate(
+        events=tuple(e for e in update.events if EVENT_NOTIFICATIONS[e] in enabled),
+        changed=update.changed if Notification.CHANGES in enabled else {},
+    )
 
 
 class ScheduleStorage(Protocol):

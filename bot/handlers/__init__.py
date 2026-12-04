@@ -1,6 +1,6 @@
 from aiogram import Router
 
-from bot.handlers import common, language, outages
+from bot.handlers import menu
 
 router = Router(name="root")
-router.include_routers(common.router, language.router, outages.router)
+router.include_routers(menu.router)
