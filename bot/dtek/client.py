@@ -9,9 +9,9 @@ from bot.dtek.parser import ParseError, parse_fact
 logger = logging.getLogger(__name__)
 
 # The DTEK site (dtek-oem.com.ua/ua/shutdowns) is behind Incapsula bot protection that blocks
-# plain HTTP clients. https://github.com/Baskerville42/outage-data-ua scrapes it every ~5 minutes
+# plain HTTP clients. https://github.com/uapowerguardkit/outage-data-ua scrapes it every ~5 minutes
 # and publishes the same "fact" object unchanged.
-URL = "https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/odesa.json"
+URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/odesa.json"
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 
