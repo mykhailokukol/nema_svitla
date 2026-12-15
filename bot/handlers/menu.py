@@ -1,24 +1,36 @@
 """The button UI. /start opens the main menu; every other action is an inline button."""
 
+import contextlib
+from collections.abc import Callable
 from dataclasses import replace
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
-from aiogram.types import CallbackQuery, Message, User
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InaccessibleMessage,
+    InputMediaPhoto,
+    Message,
+    ReplyParameters,
+    User,
+)
 
 from bot.commands import set_chat_commands
 from bot.dtek.models import GROUPS, normalize_group
 from bot.i18n import TRANSLATORS, Translator
 from bot.middlewares.menu_owner import MenuOwnerMiddleware
 from bot.screens import (
+    AnnouncementsCallback,
     GroupCallback,
     LanguageCallback,
     NavCallback,
     Page,
     RemoveCallback,
     Screen,
+    StyleCallback,
     ToggleCallback,
     add_screen,
     group_screen,
@@ -28,6 +40,7 @@ from bot.screens import (
 )
 from bot.services.outages import ScheduleStorage
 from bot.storage.language import LanguageStorage
+from bot.storage.settings import SettingsStorage, UserSettings
 from bot.storage.subscriptions import Subscription, SubscriptionStorage
 
 router = Router(name=__name__)
@@ -63,19 +76,60 @@ async def user_main_screen(
     return main_screen(t, await subscription_storage.for_user(chat_id, user_id))
 
 
+async def card_screen(
+    t: Translator,
+    subscription: Subscription,
+    settings_storage: SettingsStorage,
+    schedule_storage: ScheduleStorage,
+) -> Screen:
+    """The group card, laid out by its user's settings."""
+    settings = await settings_storage.get(subscription.user_id)
+    return await group_screen(t, subscription, settings, schedule_storage)
+
+
+async def send(
+    message: Message | InaccessibleMessage, screen: Screen, reply_to: int | None = None
+) -> None:
+    """Send `screen` as a new message to the chat of `message`."""
+    reply = ReplyParameters(message_id=reply_to) if reply_to is not None else None
+    if screen.photo is None:
+        await message.answer(screen.text, reply_markup=screen.markup, reply_parameters=reply)
+    else:
+        photo = BufferedInputFile(screen.photo, filename="schedule.png")
+        await message.answer_photo(
+            photo, caption=screen.text, reply_markup=screen.markup, reply_parameters=reply
+        )
+
+
+async def replace_message(message: Message, screen: Screen) -> None:
+    """Show `screen` in place of `message`, editing it when Telegram allows that."""
+    try:
+        if screen.photo is None and not message.photo:
+            await message.edit_text(screen.text, reply_markup=screen.markup)
+        elif screen.photo is not None and message.photo:
+            photo = BufferedInputFile(screen.photo, filename="schedule.png")
+            media = InputMediaPhoto(media=photo, caption=screen.text)
+            await message.edit_media(media, reply_markup=screen.markup)
+        else:
+            # A text message can't become a photo or back: send a new one, delete the old.
+            # In group chats a menu replies to its owner's /start (see MenuOwnerMiddleware).
+            replied = message.reply_to_message
+            await send(message, screen, replied.message_id if replied else None)
+            with contextlib.suppress(TelegramBadRequest):  # e.g. older than 48 hours
+                await message.delete()
+    except TelegramBadRequest as error:
+        if "message is not modified" not in error.message:
+            raise
+
+
 async def show(query: CallbackQuery, screen: Screen, toast: str | None = None) -> None:
     """Replace the pressed menu message with `screen`."""
-    text, markup = screen
     message = query.message
     if isinstance(message, Message):
-        try:
-            await message.edit_text(text, reply_markup=markup)
-        except TelegramBadRequest as error:
-            if "message is not modified" not in error.message:
-                raise
-    elif message is not None and query.bot is not None:
+        await replace_message(message, screen)
+    elif message is not None:
         # Telegram no longer shares the old message's content; send the screen anew.
-        await query.bot.send_message(message.chat.id, text, reply_markup=markup)
+        await send(message, screen)
     await query.answer(toast)
 
 
@@ -86,13 +140,13 @@ async def show(query: CallbackQuery, screen: Screen, toast: str | None = None) -
 async def cmd_start(
     message: Message, user: User, t: Translator, subscription_storage: SubscriptionStorage
 ) -> None:
-    text, markup = await user_main_screen(t, message.chat.id, user.id, subscription_storage)
+    screen = await user_main_screen(t, message.chat.id, user.id, subscription_storage)
     if message.chat.type == ChatType.PRIVATE:
         await message.answer(t("start", name=user.full_name), reply_markup=menu_keyboard(t))
-        await message.answer(text, reply_markup=markup)
+        await send(message, screen)
     else:
         # The reply marks whose menu this is: only that user can press its buttons.
-        await message.reply(text, reply_markup=markup)
+        await send(message, screen, reply_to=message.message_id)
 
 
 @router.message(
@@ -103,13 +157,13 @@ async def plain_group(
     user: User,
     t: Translator,
     subscription_storage: SubscriptionStorage,
+    settings_storage: SettingsStorage,
     schedule_storage: ScheduleStorage,
 ) -> None:
     group = normalize_group(message.text)
     assert group is not None  # guaranteed by GROUP_PATTERN
     subscription, _ = await follow(message.chat.id, user, group, subscription_storage)
-    text, markup = await group_screen(t, subscription, schedule_storage)
-    await message.answer(text, reply_markup=markup)
+    await send(message, await card_screen(t, subscription, settings_storage, schedule_storage))
 
 
 @router.message(F.chat.type == ChatType.PRIVATE, F.from_user.as_("user"))
@@ -117,8 +171,7 @@ async def any_private_message(
     message: Message, user: User, t: Translator, subscription_storage: SubscriptionStorage
 ) -> None:
     """The "Menu" button, and anything else typed in a private chat, opens the main menu."""
-    text, markup = await user_main_screen(t, message.chat.id, user.id, subscription_storage)
-    await message.answer(text, reply_markup=markup)
+    await send(message, await user_main_screen(t, message.chat.id, user.id, subscription_storage))
 
 
 # --- Buttons ----------------------------------------------------------------------------------
@@ -147,13 +200,15 @@ async def open_group(
     callback_data: GroupCallback,
     t: Translator,
     subscription_storage: SubscriptionStorage,
+    settings_storage: SettingsStorage,
     schedule_storage: ScheduleStorage,
 ) -> None:
     chat_id = query.message.chat.id
     group = callback_data.group
     subscription, added = await follow(chat_id, query.from_user, group, subscription_storage)
     toast = t("group_added", group=group) if added else None
-    await show(query, await group_screen(t, subscription, schedule_storage), toast)
+    screen = await card_screen(t, subscription, settings_storage, schedule_storage)
+    await show(query, screen, toast)
 
 
 @router.callback_query(ToggleCallback.filter())
@@ -162,6 +217,7 @@ async def toggle_notification(
     callback_data: ToggleCallback,
     t: Translator,
     subscription_storage: SubscriptionStorage,
+    settings_storage: SettingsStorage,
     schedule_storage: ScheduleStorage,
 ) -> None:
     chat_id, user_id = query.message.chat.id, query.from_user.id
@@ -174,7 +230,70 @@ async def toggle_notification(
         subscription, notifications=subscription.notifications ^ {callback_data.notification}
     )
     await subscription_storage.save(subscription)
-    await show(query, await group_screen(t, subscription, schedule_storage))
+    await show(query, await card_screen(t, subscription, settings_storage, schedule_storage))
+
+
+async def change_settings(
+    query: CallbackQuery,
+    group: str,
+    change: Callable[[UserSettings], UserSettings],
+    toast: str | None,
+    t: Translator,
+    subscription_storage: SubscriptionStorage,
+    settings_storage: SettingsStorage,
+    schedule_storage: ScheduleStorage,
+) -> None:
+    """Apply a settings button pressed on the card of `group`, then redraw that card."""
+    chat_id, user_id = query.message.chat.id, query.from_user.id
+    await settings_storage.set(user_id, change(await settings_storage.get(user_id)))
+    subscription = await subscription_storage.get(chat_id, user_id, group)
+    if subscription is None:  # removed meanwhile, e.g. from another copy of the menu
+        await show(query, await user_main_screen(t, chat_id, user_id, subscription_storage), toast)
+        return
+    await show(query, await card_screen(t, subscription, settings_storage, schedule_storage), toast)
+
+
+@router.callback_query(StyleCallback.filter())
+async def set_style(
+    query: CallbackQuery,
+    callback_data: StyleCallback,
+    t: Translator,
+    subscription_storage: SubscriptionStorage,
+    settings_storage: SettingsStorage,
+    schedule_storage: ScheduleStorage,
+) -> None:
+    style = callback_data.style
+    await change_settings(
+        query,
+        callback_data.group,
+        lambda settings: replace(settings, style=style),
+        t(f"style_set_{style}"),
+        t,
+        subscription_storage,
+        settings_storage,
+        schedule_storage,
+    )
+
+
+@router.callback_query(AnnouncementsCallback.filter())
+async def toggle_announcements(
+    query: CallbackQuery,
+    callback_data: AnnouncementsCallback,
+    t: Translator,
+    subscription_storage: SubscriptionStorage,
+    settings_storage: SettingsStorage,
+    schedule_storage: ScheduleStorage,
+) -> None:
+    await change_settings(
+        query,
+        callback_data.group,
+        lambda settings: replace(settings, announcements=not settings.announcements),
+        None,
+        t,
+        subscription_storage,
+        settings_storage,
+        schedule_storage,
+    )
 
 
 @router.callback_query(RemoveCallback.filter())

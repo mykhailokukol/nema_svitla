@@ -1,18 +1,25 @@
 """Every screen of the button UI: its text, its keyboard, and the callback data the buttons send."""
 
 from enum import StrEnum
+from typing import NamedTuple
 
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from bot.dial import render_schedule
 from bot.dtek.models import GROUPS, kyiv_now
-from bot.formatting import format_schedule
+from bot.formatting import announcement_section, format_schedule
 from bot.i18n import LANGUAGE_NAMES, Locale, Translator
 from bot.services.outages import Notification, ScheduleStorage
+from bot.storage.settings import ScheduleStyle, UserSettings
 from bot.storage.subscriptions import Subscription
 
-Screen = tuple[str, InlineKeyboardMarkup]
+
+class Screen(NamedTuple):
+    text: str
+    markup: InlineKeyboardMarkup
+    photo: bytes | None = None  # a PNG shown above the text, which is then its caption
 
 
 class Page(StrEnum):
@@ -34,6 +41,19 @@ class GroupCallback(CallbackData, prefix="grp"):
 class ToggleCallback(CallbackData, prefix="tgl"):
     group: str
     notification: Notification
+
+
+class StyleCallback(CallbackData, prefix="sty"):
+    """Switch the user's schedule style; pressed on the card of `group`."""
+
+    group: str
+    style: ScheduleStyle
+
+
+class AnnouncementsCallback(CallbackData, prefix="ann"):
+    """Turn DTEK announcements on or off for the user; pressed on the card of `group`."""
+
+    group: str
 
 
 class RemoveCallback(CallbackData, prefix="rm"):
@@ -71,7 +91,7 @@ def main_screen(t: Translator, subscriptions: list[Subscription]) -> Screen:
     # Groups two per row, then "add" and "language" on rows of their own.
     pairs, odd = divmod(len(subscriptions), 2)
     builder.adjust(*[2] * pairs, *[1] * odd, 1, 1)
-    return t("menu" if subscriptions else "menu_empty"), builder.as_markup()
+    return Screen(t("menu" if subscriptions else "menu_empty"), builder.as_markup())
 
 
 def add_screen(t: Translator, tracked: set[str]) -> Screen:
@@ -81,20 +101,27 @@ def add_screen(t: Translator, tracked: set[str]) -> Screen:
         builder.button(text=label, callback_data=GroupCallback(group=group))
     back_button(builder, t)
     builder.adjust(*[4] * (len(GROUPS) // 4), 1)
-    return t("choose_group"), builder.as_markup()
+    return Screen(t("choose_group"), builder.as_markup())
 
 
-async def schedule_text(t: Translator, group: str, schedule_storage: ScheduleStorage) -> str:
-    today = kyiv_now().date()
+async def schedule_view(
+    t: Translator, group: str, style: ScheduleStyle, schedule_storage: ScheduleStorage
+) -> tuple[str, bytes | None]:
+    """The group's schedule from today on: its text, and its dials if the user wants those."""
+    now = kyiv_now()
     days = (await schedule_storage.load_all()).get(group, {})
-    upcoming = {day: slots for day, slots in days.items() if day >= today}
+    upcoming = {day: slots for day, slots in days.items() if day >= now.date()}
     if not upcoming:
-        return "\n\n".join([t("group_header", group=group), t("schedule_unknown")])
-    return format_schedule(t, group, upcoming)
+        return "\n\n".join([t("group_header", group=group), t("schedule_unknown")]), None
+    photo = render_schedule(upcoming, now) if style == ScheduleStyle.CLOCK else None
+    return format_schedule(t, group, upcoming, style), photo
 
 
 async def group_screen(
-    t: Translator, subscription: Subscription, schedule_storage: ScheduleStorage
+    t: Translator,
+    subscription: Subscription,
+    settings: UserSettings,
+    schedule_storage: ScheduleStorage,
 ) -> Screen:
     group = subscription.group
     builder = InlineKeyboardBuilder()
@@ -104,11 +131,23 @@ async def group_screen(
             text=f"{bell(on)} {t(f'notify_{notification}')}",
             callback_data=ToggleCallback(group=group, notification=notification),
         )
+    # The user's own settings, the same for every group: shown on the card for easy reach.
+    builder.button(
+        text=f"{bell(settings.announcements)} {t('btn_announcements')}",
+        callback_data=AnnouncementsCallback(group=group),
+    )
+    style = settings.style
+    other = ScheduleStyle.TEXT if style == ScheduleStyle.CLOCK else ScheduleStyle.CLOCK
+    builder.button(
+        text=t(f"btn_style_{other}"), callback_data=StyleCallback(group=group, style=other)
+    )
     builder.button(text=t("btn_remove"), callback_data=RemoveCallback(group=group))
     back_button(builder, t)
     builder.adjust(1)
-    text = "\n\n".join([await schedule_text(t, group, schedule_storage), t("card_hint")])
-    return text, builder.as_markup()
+    schedule, photo = await schedule_view(t, group, style, schedule_storage)
+    announcement = await schedule_storage.load_announcement() if settings.announcements else ""
+    text = "\n\n".join([schedule, *announcement_section(t, announcement), t("card_hint")])
+    return Screen(text, builder.as_markup(), photo)
 
 
 def language_screen(t: Translator) -> Screen:
@@ -118,4 +157,4 @@ def language_screen(t: Translator) -> Screen:
         builder.button(text=label, callback_data=LanguageCallback(locale=locale))
     back_button(builder, t)
     builder.adjust(1)
-    return t("choose_language"), builder.as_markup()
+    return Screen(t("choose_language"), builder.as_markup())

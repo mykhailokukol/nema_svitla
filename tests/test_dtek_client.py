@@ -8,7 +8,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from bot.dtek.client import OutageDataClient
-from bot.dtek.models import ScheduleUnavailable
+from bot.dtek.models import ScheduleUnavailable, Snapshot
 
 FIXTURE = Path(__file__).parent / "fixtures" / "odesa.json"
 
@@ -46,9 +46,11 @@ async def fetch(server: TestServer, path: str) -> object:
 
 
 @pytest.mark.parametrize("path", ["/ok", "/stale"])
-async def test_fetch_parses_schedules(server: TestServer, path: str) -> None:
-    schedules = await fetch(server, path)
-    assert isinstance(schedules, dict) and schedules["1.1"]
+async def test_fetch_parses_schedules_and_announcement(server: TestServer, path: str) -> None:
+    snapshot = await fetch(server, path)
+    assert isinstance(snapshot, Snapshot) and snapshot.schedules["1.1"]
+    assert snapshot.announcement.startswith("За наказом НЕК Укренерго")
+    assert snapshot.announcement.endswith("світло.")  # trailing space stripped
 
 
 @pytest.mark.parametrize("path", ["/html", "/list", "/500", "/missing"])

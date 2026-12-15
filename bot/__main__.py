@@ -18,6 +18,7 @@ from bot.services.outages import OutageService, ScheduleStorage
 from bot.storage.database import open_database
 from bot.storage.language import LanguageStorage, SqliteLanguageStorage
 from bot.storage.schedules import SqliteScheduleStorage
+from bot.storage.settings import SettingsStorage, SqliteSettingsStorage
 from bot.storage.subscriptions import SqliteSubscriptionStorage, SubscriptionStorage
 
 
@@ -25,12 +26,14 @@ def create_dispatcher(
     language_storage: LanguageStorage,
     subscription_storage: SubscriptionStorage,
     schedule_storage: ScheduleStorage,
+    settings_storage: SettingsStorage,
 ) -> Dispatcher:
     # Workflow data kwargs are injected into handlers by parameter name.
     dispatcher = Dispatcher(
         language_storage=language_storage,
         subscription_storage=subscription_storage,
         schedule_storage=schedule_storage,
+        settings_storage=settings_storage,
     )
     dispatcher.update.outer_middleware(I18nMiddleware(language_storage))
     dispatcher.include_router(router)
@@ -52,12 +55,15 @@ async def main() -> None:
         languages = SqliteLanguageStorage(db)
         subscriptions = SqliteSubscriptionStorage(db)
         schedules = SqliteScheduleStorage(db)
+        user_settings = SqliteSettingsStorage(db)
 
         service = OutageService(OutageDataClient(http), schedules)
-        notifier = OutageNotifier(bot, subscriptions, languages)
+        notifier = OutageNotifier(bot, subscriptions, languages, user_settings, schedules)
         monitor = asyncio.create_task(monitor_outages(service, notifier.notify))
         try:
-            await create_dispatcher(languages, subscriptions, schedules).start_polling(bot)
+            await create_dispatcher(
+                languages, subscriptions, schedules, user_settings
+            ).start_polling(bot)
         finally:
             monitor.cancel()
             with contextlib.suppress(asyncio.CancelledError):

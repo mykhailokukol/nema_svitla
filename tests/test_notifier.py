@@ -10,6 +10,8 @@ from bot.i18n import TRANSLATORS, Locale
 from bot.notifier import OutageNotifier
 from bot.services.outages import Event, GroupUpdate, Notification
 from bot.storage.language import SqliteLanguageStorage
+from bot.storage.schedules import SqliteScheduleStorage
+from bot.storage.settings import ScheduleStyle, SqliteSettingsStorage, UserSettings
 from bot.storage.subscriptions import SqliteSubscriptionStorage, Subscription
 
 UPDATE = GroupUpdate(events=(Event.OFF_NOW,))
@@ -24,19 +26,27 @@ def sent(bot: AsyncMock) -> dict[int, list[str]]:
 
 
 async def test_private_chat_gets_message_in_user_language_without_mention(
-    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+    subscription_storage: SqliteSubscriptionStorage,
+    language_storage: SqliteLanguageStorage,
+    settings_storage: SqliteSettingsStorage,
+    schedule_storage: SqliteScheduleStorage,
 ) -> None:
     await subscription_storage.save(Subscription(1, 1, "3.1", "Ada", "ada", language_code="en"))
     await subscription_storage.save(Subscription(2, 2, "4.1", "Bob"))  # group without update
     bot = AsyncMock()
 
-    await OutageNotifier(bot, subscription_storage, language_storage).notify({"3.1": UPDATE})
+    await OutageNotifier(
+        bot, subscription_storage, language_storage, settings_storage, schedule_storage
+    ).notify({"3.1": UPDATE})
 
     assert sent(bot) == {1: [format_update(TRANSLATORS[Locale.EN], "3.1", UPDATE)]}
 
 
 async def test_group_chat_mentions_users_per_group_and_language(
-    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+    subscription_storage: SqliteSubscriptionStorage,
+    language_storage: SqliteLanguageStorage,
+    settings_storage: SqliteSettingsStorage,
+    schedule_storage: SqliteScheduleStorage,
 ) -> None:
     chat = -100
     for subscription in (
@@ -48,9 +58,9 @@ async def test_group_chat_mentions_users_per_group_and_language(
         await subscription_storage.save(subscription)
     bot = AsyncMock()
 
-    await OutageNotifier(bot, subscription_storage, language_storage).notify(
-        {"3.1": UPDATE, "1.2": UPDATE}
-    )
+    await OutageNotifier(
+        bot, subscription_storage, language_storage, settings_storage, schedule_storage
+    ).notify({"3.1": UPDATE, "1.2": UPDATE})
 
     uk, en = TRANSLATORS[Locale.UK], TRANSLATORS[Locale.EN]
     assert sorted(sent(bot)[chat]) == sorted(
@@ -63,7 +73,10 @@ async def test_group_chat_mentions_users_per_group_and_language(
 
 
 async def test_blocked_chat_is_unsubscribed(
-    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+    subscription_storage: SqliteSubscriptionStorage,
+    language_storage: SqliteLanguageStorage,
+    settings_storage: SqliteSettingsStorage,
+    schedule_storage: SqliteScheduleStorage,
 ) -> None:
     await subscription_storage.save(Subscription(1, 1, "3.1", "Ada"))
     await subscription_storage.save(Subscription(2, 2, "3.1", "Bob"))
@@ -73,13 +86,18 @@ async def test_blocked_chat_is_unsubscribed(
         None,
     ]
 
-    await OutageNotifier(bot, subscription_storage, language_storage).notify({"3.1": UPDATE})
+    await OutageNotifier(
+        bot, subscription_storage, language_storage, settings_storage, schedule_storage
+    ).notify({"3.1": UPDATE})
 
     assert [s.chat_id for s in await subscription_storage.all()] == [2]
 
 
 async def test_each_subscription_gets_only_the_notifications_it_wants(
-    subscription_storage: SqliteSubscriptionStorage, language_storage: SqliteLanguageStorage
+    subscription_storage: SqliteSubscriptionStorage,
+    language_storage: SqliteLanguageStorage,
+    settings_storage: SqliteSettingsStorage,
+    schedule_storage: SqliteScheduleStorage,
 ) -> None:
     def follow(chat: int, user: int, group: str, *enabled: Notification) -> Subscription:
         return Subscription(chat, user, group, "U", f"u{user}", notifications=frozenset(enabled))
@@ -97,9 +115,9 @@ async def test_each_subscription_gets_only_the_notifications_it_wants(
     update = GroupUpdate(events=(Event.ON_NOW, Event.OFF_SOON), changed=changed)
     bot = AsyncMock()
 
-    await OutageNotifier(bot, subscription_storage, language_storage).notify(
-        {"3.1": update, "1.1": update}
-    )
+    await OutageNotifier(
+        bot, subscription_storage, language_storage, settings_storage, schedule_storage
+    ).notify({"3.1": update, "1.1": update})
 
     uk = TRANSLATORS[Locale.UK]
     assert sent(bot) == {
@@ -112,3 +130,64 @@ async def test_each_subscription_gets_only_the_notifications_it_wants(
             "@u4\n" + format_update(uk, "3.1", GroupUpdate(changed=changed)),
         ],
     }
+
+
+async def test_clock_style_sends_schedule_changes_as_a_dial(
+    subscription_storage: SqliteSubscriptionStorage,
+    language_storage: SqliteLanguageStorage,
+    settings_storage: SqliteSettingsStorage,
+    schedule_storage: SqliteScheduleStorage,
+) -> None:
+    await subscription_storage.save(Subscription(1, 1, "3.1", "Ada"))  # text style
+    await subscription_storage.save(Subscription(2, 2, "3.1", "Bob"))
+    await settings_storage.set(2, UserSettings(ScheduleStyle.CLOCK))
+    changed = {UPDATE_DAY: (Slot.ON,) * SLOTS_PER_DAY}
+    bot = AsyncMock()
+
+    notifier = OutageNotifier(
+        bot, subscription_storage, language_storage, settings_storage, schedule_storage
+    )
+    await notifier.notify({"3.1": GroupUpdate(changed=changed)})
+    await notifier.notify({"3.1": UPDATE})  # only events: no schedule, so plain text
+
+    uk = TRANSLATORS[Locale.UK]
+    assert sent(bot) == {
+        1: [
+            format_update(uk, "3.1", GroupUpdate(changed=changed)),
+            format_update(uk, "3.1", UPDATE),
+        ],
+        2: [format_update(uk, "3.1", UPDATE)],
+    }
+    (call,) = bot.send_photo.await_args_list
+    assert call.args[0] == 2
+    assert call.args[1].data.startswith(b"\x89PNG")
+    assert call.kwargs["caption"] == format_update(
+        uk, "3.1", GroupUpdate(changed=changed), ScheduleStyle.CLOCK
+    )
+    assert uk("dial_legend") in call.kwargs["caption"]
+
+
+async def test_announcement_is_added_unless_the_user_turned_it_off(
+    subscription_storage: SqliteSubscriptionStorage,
+    language_storage: SqliteLanguageStorage,
+    settings_storage: SqliteSettingsStorage,
+    schedule_storage: SqliteScheduleStorage,
+) -> None:
+    chat = -100
+    for user in (1, 2, 3):
+        await subscription_storage.save(Subscription(chat, user, "3.1", "U", f"u{user}"))
+    await settings_storage.set(3, UserSettings(announcements=False))
+    await schedule_storage.save_announcement("Аварійні роботи <на Пересипі>")
+    bot = AsyncMock()
+
+    await OutageNotifier(
+        bot, subscription_storage, language_storage, settings_storage, schedule_storage
+    ).notify({"3.1": UPDATE})
+
+    uk = TRANSLATORS[Locale.UK]
+    announcement = uk("announcement", text="Аварійні роботи <на Пересипі>")
+    assert "&lt;на Пересипі&gt;" in announcement
+    assert sorted(sent(bot)[chat]) == [
+        "@u1 @u2\n" + format_update(uk, "3.1", UPDATE) + "\n\n" + announcement,
+        "@u3\n" + format_update(uk, "3.1", UPDATE),
+    ]

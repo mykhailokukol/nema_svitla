@@ -3,8 +3,8 @@ from typing import Protocol
 
 import aiohttp
 
-from bot.dtek.models import Schedules, ScheduleUnavailable
-from bot.dtek.parser import ParseError, parse_fact
+from bot.dtek.models import ScheduleUnavailable, Snapshot
+from bot.dtek.parser import ParseError, parse_attention, parse_fact
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 
 class ScheduleSource(Protocol):
-    async def fetch(self) -> Schedules:
+    async def fetch(self) -> Snapshot:
         """Raises ScheduleUnavailable on any failure."""
         ...
 
@@ -26,7 +26,7 @@ class OutageDataClient:
         self._session = session
         self._url = url
 
-    async def fetch(self) -> Schedules:
+    async def fetch(self) -> Snapshot:
         try:
             async with self._session.get(self._url, timeout=TIMEOUT) as response:
                 response.raise_for_status()
@@ -40,4 +40,4 @@ class OutageDataClient:
         if not status.get("ok", True):
             # Data is the last successful scrape; still the best we have.
             logger.warning("Mirror's last DTEK scrape failed: %s", status)
-        return parse_fact(payload.get("fact"))
+        return Snapshot(parse_fact(payload.get("fact")), parse_attention(payload.get("attention")))

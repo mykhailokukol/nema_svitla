@@ -11,6 +11,11 @@ CREATE TABLE IF NOT EXISTS users (
     user_id  INTEGER PRIMARY KEY,
     language TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id       INTEGER PRIMARY KEY,
+    style         TEXT NOT NULL,    -- ScheduleStyle value
+    announcements INTEGER NOT NULL  -- 0/1
+);
 CREATE TABLE IF NOT EXISTS group_subscriptions (
     chat_id       INTEGER NOT NULL,
     user_id       INTEGER NOT NULL,
@@ -26,6 +31,10 @@ CREATE TABLE IF NOT EXISTS schedules (
     day          TEXT NOT NULL,  -- ISO date
     slots        TEXT NOT NULL,  -- comma-separated Slot values
     PRIMARY KEY (outage_group, day)
+);
+CREATE TABLE IF NOT EXISTS announcement (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),  -- a single row
+    text TEXT NOT NULL
 );
 """
 

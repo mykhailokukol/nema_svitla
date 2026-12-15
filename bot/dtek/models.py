@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
@@ -19,6 +20,15 @@ class Slot(StrEnum):
 DaySlots = tuple[Slot, ...]  # SLOTS_PER_DAY items, index 0 = 00:00-00:30 Kyiv time
 GroupSchedule = dict[date, DaySlots]
 Schedules = dict[str, GroupSchedule]  # group -> its days
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """Everything read from DTEK at once."""
+
+    schedules: Schedules = field(default_factory=dict)
+    # DTEK's banner above the schedules: emergency outages, planned works; "" when there is none.
+    announcement: str = ""
 
 
 class ScheduleUnavailable(Exception):

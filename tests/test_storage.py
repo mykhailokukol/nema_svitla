@@ -10,6 +10,7 @@ from bot.services.outages import ALL_NOTIFICATIONS, Notification
 from bot.storage.database import open_database
 from bot.storage.language import SqliteLanguageStorage, user_locale
 from bot.storage.schedules import SqliteScheduleStorage
+from bot.storage.settings import ScheduleStyle, SqliteSettingsStorage, UserSettings
 from bot.storage.subscriptions import SqliteSubscriptionStorage, Subscription
 
 
@@ -28,6 +29,27 @@ async def test_unsupported_saved_language_is_ignored(
 ) -> None:
     await db.execute("INSERT INTO users (user_id, language) VALUES (1, 'xx')")
     assert await language_storage.get(1) is None
+
+
+async def test_settings_have_defaults_and_can_be_changed(
+    db: aiosqlite.Connection, settings_storage: SqliteSettingsStorage
+) -> None:
+    assert await settings_storage.get(1) == UserSettings(ScheduleStyle.TEXT, announcements=True)
+    await settings_storage.set(1, UserSettings(ScheduleStyle.CLOCK, announcements=False))
+    assert await settings_storage.get(1) == UserSettings(ScheduleStyle.CLOCK, announcements=False)
+    await settings_storage.set(1, UserSettings(ScheduleStyle.TEXT))
+    assert await settings_storage.get(1) == UserSettings(ScheduleStyle.TEXT)
+    await db.execute("UPDATE user_settings SET style = 'gone', announcements = 0")
+    assert await settings_storage.get(1) == UserSettings(ScheduleStyle.TEXT, announcements=False)
+
+
+async def test_announcement_is_empty_until_saved(
+    schedule_storage: SqliteScheduleStorage,
+) -> None:
+    assert await schedule_storage.load_announcement() == ""
+    await schedule_storage.save_announcement("first")
+    await schedule_storage.save_announcement("second")
+    assert await schedule_storage.load_announcement() == "second"
 
 
 async def test_user_locale_prefers_saved(language_storage: SqliteLanguageStorage) -> None:

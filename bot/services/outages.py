@@ -112,6 +112,10 @@ class ScheduleStorage(Protocol):
 
     async def save_all(self, schedules: Schedules) -> None: ...
 
+    async def load_announcement(self) -> str: ...
+
+    async def save_announcement(self, text: str) -> None: ...
+
 
 class OutageService:
     def __init__(self, source: ScheduleSource, storage: ScheduleStorage) -> None:
@@ -125,10 +129,11 @@ class OutageService:
         """
         stored = await self._storage.load_all()
         try:
-            fresh: Schedules | None = await self._source.fetch()
+            snapshot = await self._source.fetch()
         except ScheduleUnavailable:
             logger.warning("DTEK schedules unavailable, using saved ones", exc_info=True)
-            fresh = None
+            snapshot = None
+        fresh = snapshot.schedules if snapshot is not None else None
 
         updates: dict[str, GroupUpdate] = {}
         for group in GROUPS:
@@ -142,6 +147,8 @@ class OutageService:
             if update:
                 updates[group] = update
 
-        if fresh is not None:
-            await self._storage.save_all(fresh)
+        if snapshot is not None:
+            await self._storage.save_all(snapshot.schedules)
+            # Not an update of its own: notifications and cards show the latest one.
+            await self._storage.save_announcement(snapshot.announcement)
         return updates

@@ -13,6 +13,7 @@ from bot.i18n import DEFAULT_LOCALE, MESSAGES, TRANSLATORS, Locale, resolve_loca
 from bot.middlewares.i18n import I18nMiddleware
 from bot.storage.language import SqliteLanguageStorage
 from bot.storage.schedules import SqliteScheduleStorage
+from bot.storage.settings import SqliteSettingsStorage
 from bot.storage.subscriptions import SqliteSubscriptionStorage
 
 
@@ -98,6 +99,7 @@ async def test_dispatcher_wires_translator_from_user_language(
     language_storage: SqliteLanguageStorage,
     subscription_storage: SqliteSubscriptionStorage,
     schedule_storage: SqliteScheduleStorage,
+    settings_storage: SqliteSettingsStorage,
 ) -> None:
     # Routers are module-level singletons and attach to one dispatcher only: build it once.
     seen: list[object] = []
@@ -108,7 +110,9 @@ async def test_dispatcher_wires_translator_from_user_language(
         seen.append(t)
 
     await language_storage.set(2, Locale.RU)  # saved choice beats Telegram language
-    dispatcher = create_dispatcher(language_storage, subscription_storage, schedule_storage)
+    dispatcher = create_dispatcher(
+        language_storage, subscription_storage, schedule_storage, settings_storage
+    )
     dispatcher.include_router(probe)
     bot = Bot("123:abc")
     for language_code in ("en", "ru", "de"):

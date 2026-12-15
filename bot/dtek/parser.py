@@ -43,6 +43,12 @@ def parse_fact(fact: Any) -> Schedules:
     return schedules
 
 
+def parse_attention(attention: Any) -> str:
+    """DTEK's announcement banner ({"text": "..."}); "" if there is none. Never fails."""
+    text = attention.get("text") if isinstance(attention, dict) else None
+    return text.strip() if isinstance(text, str) else ""
+
+
 def _day_slots(hours: dict[str, str]) -> DaySlots:
     slots: list[Slot] = []
     for hour in range(1, 25):

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from bot.dtek.models import GROUPS, SLOTS_PER_DAY, Slot, normalize_group
-from bot.dtek.parser import ParseError, parse_fact
+from bot.dtek.parser import ParseError, parse_attention, parse_fact
 
 FIXTURE = Path(__file__).parent / "fixtures" / "odesa.json"  # trimmed outage-data-ua file
 DAY = date(2026, 11, 30)
@@ -68,3 +68,18 @@ def test_bad_data_raises(fact: Any) -> None:
 )
 def test_normalize_group(text: str | None, expected: str | None) -> None:
     assert normalize_group(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("attention", "expected"),
+    [
+        ({"text": "  Аварійні роботи\n"}, "Аварійні роботи"),
+        ({"text": ""}, ""),
+        ({"text": None}, ""),
+        ({}, ""),
+        (None, ""),
+        ("text", ""),
+    ],
+)
+def test_parse_attention(attention: Any, expected: str) -> None:
+    assert parse_attention(attention) == expected

@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from bot.dtek.models import KYIV, SLOTS_PER_DAY, Schedules, ScheduleUnavailable, Slot
+from bot.dtek.models import KYIV, SLOTS_PER_DAY, Schedules, ScheduleUnavailable, Slot, Snapshot
 from bot.services.outages import (
     Event,
     GroupUpdate,
@@ -85,13 +85,14 @@ def test_runs() -> None:
 
 
 class FakeSource:
-    def __init__(self, schedules: Schedules | None) -> None:
+    def __init__(self, schedules: Schedules | None, announcement: str = "") -> None:
         self.schedules = schedules
+        self.announcement = announcement
 
-    async def fetch(self) -> Schedules:
+    async def fetch(self) -> Snapshot:
         if self.schedules is None:
             raise ScheduleUnavailable("down")
-        return self.schedules
+        return Snapshot(self.schedules, self.announcement)
 
 
 async def test_service_reports_changes_then_only_events(
@@ -134,3 +135,20 @@ async def test_service_uses_saved_schedules_when_source_is_down(
 def test_filter_update(enabled: set[Notification], expected: GroupUpdate) -> None:
     update = GroupUpdate(events=(Event.ON_NOW, Event.OFF_SOON), changed=SCHEDULE)
     assert filter_update(update, frozenset(enabled)) == expected
+
+
+async def test_service_keeps_the_latest_announcement(
+    schedule_storage: SqliteScheduleStorage,
+) -> None:
+    source = FakeSource({"1.1": SCHEDULE}, "Аварійні відключення")
+    service = OutageService(source, schedule_storage)
+    await service.check(at(9, 0), with_events=False)
+    assert await schedule_storage.load_announcement() == "Аварійні відключення"
+
+    source.schedules = None  # mirror down: the last announcement stays
+    await service.check(at(9, 30))
+    assert await schedule_storage.load_announcement() == "Аварійні відключення"
+
+    source.schedules, source.announcement = {"1.1": SCHEDULE}, ""  # DTEK removed the banner
+    await service.check(at(10, 0))
+    assert await schedule_storage.load_announcement() == ""

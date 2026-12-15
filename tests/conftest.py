@@ -7,6 +7,7 @@ import pytest
 from bot.storage.database import open_database
 from bot.storage.language import SqliteLanguageStorage
 from bot.storage.schedules import SqliteScheduleStorage
+from bot.storage.settings import SqliteSettingsStorage
 from bot.storage.subscriptions import SqliteSubscriptionStorage
 
 
@@ -24,6 +25,11 @@ def language_storage(db: aiosqlite.Connection) -> SqliteLanguageStorage:
 @pytest.fixture
 def subscription_storage(db: aiosqlite.Connection) -> SqliteSubscriptionStorage:
     return SqliteSubscriptionStorage(db)
+
+
+@pytest.fixture
+def settings_storage(db: aiosqlite.Connection) -> SqliteSettingsStorage:
+    return SqliteSettingsStorage(db)
 
 
 @pytest.fixture
