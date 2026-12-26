@@ -68,7 +68,7 @@ class OutageNotifier:
             recipients[key].append(s)
             updates_for[key] = update
 
-        dials: dict[str, bytes] = {}  # group -> its changed days, drawn once for all chats
+        dials: dict[tuple[str, int], bytes] = {}  # changed days, drawn once for all chats
         for key, subscriptions in recipients.items():
             chat_id, group, locale, style, announce, *_ = key
             t = TRANSLATORS[locale]
@@ -80,10 +80,10 @@ class OutageNotifier:
             if not subscriptions[0].is_private:
                 text = " ".join(mention(s) for s in subscriptions) + "\n" + text
             photo = None
-            if style == ScheduleStyle.CLOCK:
-                if group not in dials:
-                    dials[group] = render_schedule(update.changed, kyiv_now())
-                photo = dials[group]
+            if hours := style.dial_hours:
+                if (group, hours) not in dials:
+                    dials[group, hours] = render_schedule(update.changed, kyiv_now(), hours)
+                photo = dials[group, hours]
             await self._send(chat_id, text, photo)
 
     async def _send(self, chat_id: int, text: str, photo: bytes | None = None) -> None:

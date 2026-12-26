@@ -113,7 +113,8 @@ async def schedule_view(
     upcoming = {day: slots for day, slots in days.items() if day >= now.date()}
     if not upcoming:
         return "\n\n".join([t("group_header", group=group), t("schedule_unknown")]), None
-    photo = render_schedule(upcoming, now) if style == ScheduleStyle.CLOCK else None
+    hours = style.dial_hours
+    photo = render_schedule(upcoming, now, hours) if hours else None
     return format_schedule(t, group, upcoming, style), photo
 
 
@@ -137,10 +138,11 @@ async def group_screen(
         callback_data=AnnouncementsCallback(group=group),
     )
     style = settings.style
-    other = ScheduleStyle.TEXT if style == ScheduleStyle.CLOCK else ScheduleStyle.CLOCK
-    builder.button(
-        text=t(f"btn_style_{other}"), callback_data=StyleCallback(group=group, style=other)
-    )
+    for other in ScheduleStyle:
+        if other != style:
+            builder.button(
+                text=t(f"btn_style_{other}"), callback_data=StyleCallback(group=group, style=other)
+            )
     builder.button(text=t("btn_remove"), callback_data=RemoveCallback(group=group))
     back_button(builder, t)
     builder.adjust(1)

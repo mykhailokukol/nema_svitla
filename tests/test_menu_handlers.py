@@ -1,3 +1,4 @@
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -5,7 +6,9 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import EditMessageText
 from aiogram.types import BotCommandScopeChat, CallbackQuery, Message
+from PIL import Image
 
+from bot.dial import DIAL
 from bot.dtek.models import SLOTS_PER_DAY, Slot, kyiv_now
 from bot.handlers.menu import (
     GROUP_PATTERN,
@@ -134,6 +137,7 @@ async def test_group_screen_shows_schedule_and_toggles(
         [f"🔕 {EN('notify_changes')}"],
         [f"🔔 {EN('btn_announcements')}"],
         [EN("btn_style_clock")],
+        [EN("btn_style_clock12")],
         [EN("btn_remove")],
         [EN("btn_back")],
     ]
@@ -324,6 +328,20 @@ async def test_clock_style_card_has_a_dial_and_a_switch_back(
     assert photo is not None and photo.startswith(b"PNG", 1)
     assert EN("dial_legend") in text and EN("no_outages") not in text
     assert [EN("btn_style_text")] in labels(markup)
+    assert [EN("btn_style_clock12")] in labels(markup)
+    assert [EN("btn_style_clock")] not in labels(markup)
+
+
+async def test_twelve_hour_style_card_has_two_dials_per_day(
+    schedule_storage: SqliteScheduleStorage,
+) -> None:
+    await schedule_storage.save_all({"2.2": {kyiv_now().date(): (Slot.ON,) * SLOTS_PER_DAY}})
+    text, markup, photo = await group_screen(
+        EN, Subscription(7, 7, "2.2", "Ada"), UserSettings(ScheduleStyle.CLOCK12), schedule_storage
+    )
+    assert photo is not None and Image.open(BytesIO(photo)).size == (2 * DIAL, DIAL)
+    assert EN("dial_legend") in text
+    assert [EN("btn_style_text")] in labels(markup) and [EN("btn_style_clock")] in labels(markup)
 
 
 async def test_clock_style_card_without_schedule_is_text(

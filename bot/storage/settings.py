@@ -9,7 +9,13 @@ class ScheduleStyle(StrEnum):
     """How a user sees schedules: in the group card and in "schedule changed" notifications."""
 
     TEXT = "text"  # a list of time ranges, "🔴 09:30–11:00"
-    CLOCK = "clock"  # a picture of a 24-hour dial with the outages colored in
+    CLOCK = "clock"  # a picture of a 24-hour watch face per day, outages colored in
+    CLOCK12 = "clock12"  # the same with two 12-hour watch faces per day, 00-12 and 12-24
+
+    @property
+    def dial_hours(self) -> int | None:
+        """Hours one dial of the picture shows (bot.dial), or None when there is no picture."""
+        return {ScheduleStyle.CLOCK: 24, ScheduleStyle.CLOCK12: 12}.get(self)
 
 
 @dataclass(frozen=True)
